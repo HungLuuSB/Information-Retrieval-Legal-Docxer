@@ -1,51 +1,52 @@
 import os
+import sys
 from pathlib import Path
+from typing import List
 
 # ==========================================
-# 1. BASE PATHS (Dynamic & Cross-Platform)
+# 1. BASE PATH DEFINITIONS
 # ==========================================
-# This gets the directory where THIS file is (src/)
-SRC_DIR = Path(__file__).parent.resolve()
+# Resolve the absolute path of the 'src' directory
+SRC_DIR: Path = Path(__file__).parent.resolve()
 
-# This gets the project root (one level up from src/)
-PROJECT_ROOT = SRC_DIR.parent
-
-# ==========================================
-# 2. DATA DIRECTORIES
-# ==========================================
-DATA_DIR = PROJECT_ROOT / "data"
-RAW_DATA_DIR = DATA_DIR / "raw"
-PROCESSED_DATA_DIR = DATA_DIR / "processed"
-MODELS_DIR = DATA_DIR / "models"
-INDEX_DIR = DATA_DIR / "indexes"
-
-# Ensure these folders exist immediately when config is imported
-for folder in [RAW_DATA_DIR, PROCESSED_DATA_DIR, MODELS_DIR, INDEX_DIR]:
-    folder.mkdir(parents=True, exist_ok=True)
+# Resolve the project root (one level up from src)
+PROJECT_ROOT: Path = SRC_DIR.parent
 
 # ==========================================
-# 3. FILE PATHS (The "Single Source of Truth")
+# 2. DATA DIRECTORY STRUCTURE
 # ==========================================
-RAW_DATA_FILE = RAW_DATA_DIR / "eurlex_raw.json"
-PROCESSED_DATA_FILE = PROCESSED_DATA_DIR / "corpus_clean.json"
+DATA_DIR: Path = PROJECT_ROOT / "data"
+RAW_DATA_DIR: Path = DATA_DIR / "raw"
+PROCESSED_DATA_DIR: Path = DATA_DIR / "processed"
+MODELS_DIR: Path = DATA_DIR / "models"
+INDEX_DIR: Path = DATA_DIR / "indexes"
 
-INVERTED_INDEX_FILE = INDEX_DIR / "inverted_index.pkl"
-BM25_MODEL_FILE = INDEX_DIR / "bm25_model.pkl"
-
-EMBEDDINGS_FILE = MODELS_DIR / "embeddings.pkl"
-CLASSIFIER_MODEL_FILE = MODELS_DIR / "classifier.joblib"
-TFIDF_VECTORIZER_FILE = MODELS_DIR / "tfidf_vectorizer.joblib"
+# Automatically create directories if they do not exist
+for directory in [RAW_DATA_DIR, PROCESSED_DATA_DIR, MODELS_DIR, INDEX_DIR]:
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except PermissionError as e:
+        print(f"CRITICAL ERROR: Permission denied creating {directory}. {e}")
+        sys.exit(1)
 
 # ==========================================
-# 4. CONFIGURATION CONSTANTS
+# 3. FILE ARTIFACT PATHS
 # ==========================================
-# NLP Settings
-SPACY_MODEL_NAME = "en_core_web_sm"
-SENTENCE_TRANSFORMER_MODEL = "all-MiniLM-L6-v2"
+# Input/Output for Member A
+RAW_DATA_FILE: Path = RAW_DATA_DIR / "eurlex_raw.json"
+LABEL_MAP_FILE: Path = RAW_DATA_DIR / "label_map.json"
+PROCESSED_DATA_FILE: Path = PROCESSED_DATA_DIR / "corpus_clean.json"
 
-# Search Settings
-TOP_K_RESULTS = 20  # How many results to return by default
+# Output for Vectorization
+EMBEDDINGS_FILE: Path = MODELS_DIR / "embeddings.pkl"
 
-API_HOST = "127.0.0.1"
-API_PORT = 8000
-DEBUG_MODE = True
+# ==========================================
+# 4. ALGORITHM PARAMETERS
+# ==========================================
+# NLP Model Settings
+SPACY_MODEL_NAME: str = "en_core_web_sm"
+SENTENCE_TRANSFORMER_MODEL: str = "all-MiniLM-L6-v2"
+
+# Data Processing Settings
+BATCH_SIZE: int = 32
+MIN_TOKEN_LENGTH: int = 2  # Discard single character tokens like "a", "i"
