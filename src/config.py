@@ -50,3 +50,10 @@ SENTENCE_TRANSFORMER_MODEL: str = "all-MiniLM-L6-v2"
 # Data Processing Settings
 BATCH_SIZE: int = 32
 MIN_TOKEN_LENGTH: int = 2  # Discard single character tokens like "a", "i"
+
+# ==========================================
+# 5. PROJECT SETTINGS
+# ==========================================
+
+MODE_DEBUG: bool = True
+DEBUG_MAX_DOCS: int = 1000

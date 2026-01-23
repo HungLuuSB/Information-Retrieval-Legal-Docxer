@@ -1,3 +1,4 @@
+from multiprocessing import process
 import sys
 import re
 import spacy
@@ -16,7 +17,9 @@ try:
         RAW_DATA_FILE, 
         PROCESSED_DATA_FILE, 
         SPACY_MODEL_NAME, 
-        MIN_TOKEN_LENGTH
+        MIN_TOKEN_LENGTH,
+        MODE_DEBUG,
+        DEBUG_MAX_DOCS
     )
 except ImportError as e:
     print(f"Configuration Error: {e}")
@@ -89,7 +92,9 @@ def run_preprocessing_pipeline() -> None:
     df = pd.read_json(RAW_DATA_FILE)
     
     # NOTE: For development testing, uncomment the next line to process only 1000 docs
-    # df = df.head(1000)
+    if MODE_DEBUG:
+        logger.info(f"Running in DEBUG_MODE. Number of docs is maxed at {DEBUG_MAX_DOCS} docs.")
+        df = df.head(DEBUG_MAX_DOCS)
     
     logger.info(f"Starting NLP pipeline for {len(df)} documents. This may take time.")
 
@@ -98,7 +103,7 @@ def run_preprocessing_pipeline() -> None:
 
     # Create results using a list comprehension or explicit loop
     results = []
-    for text in tqdm(df['text'], total=df.shape[0], desc="Tokenizing"):
+    for text in tqdm(df['act_raw_text'], total=df.shape[0], desc="Tokenizing"):
         results.append(clean_and_tokenize(text))
     df['tokens'] = results
 
@@ -107,8 +112,12 @@ def run_preprocessing_pipeline() -> None:
     if not empty_docs.empty:
         logger.warning(f"{len(empty_docs)} documents resulted in 0 tokens after cleaning.")
 
+    if MODE_DEBUG:
+        df.info()
+        print(df.describe())
+
     # Prepare final schema for Member B (Search) and Member C (AI)
-    output_columns = ['doc_id', 'display_title', 'text', 'tokens', 'labels']
+    output_columns = ['doc_id', 'celex', 'eurovoc', 'act_name', 'authors', 'date_publication', 'act_raw_text', 'tokens']
     final_df = df[output_columns]
 
     logger.info(f"Saving processed corpus to {PROCESSED_DATA_FILE}...")

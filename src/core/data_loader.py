@@ -1,72 +1,110 @@
 import sys
-import json
+import os
 import logging
-import pandas as pd
-from datasets import load_dataset  # type: ignore
+import json
 from pathlib import Path
-from typing import List, Dict, Any
+import pandas as pd
+import kagglehub
+from dotenv import load_dotenv
 
 # Adjust path to import config
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.append(str(PROJECT_ROOT))
-
 try:
-    from src.config import RAW_DATA_FILE, RAW_DATA_DIR, LABEL_MAP_FILE
-except ImportError as e:
-    logging.critical(f"Configuration import failed: {e}")
-    sys.exit(1)
+    from src.config import (RAW_DATA_FILE, MODE_DEBUG)
+except ImportError:
+    # Fallback for direct script execution if config import fails
+    RAW_DATA_FILE = PROJECT_ROOT / "data" / "raw" / "eurlex_raw.json"
+    MODE_DEBUG = True
 
 # Configure Logging
 logging.basicConfig(
-    level=logging.INFO,
+    level=logging.INFO, 
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
-logger = logging.getLogger("DataLoader")
+logger = logging.getLogger("KaggleHubLoader")
 
-def fetch_and_save_data() -> None:
+# Load environment variables
+load_dotenv()
+
+# Dataset Configuration
+# Using the EurLex dataset from Kaggle
+DATASET_HANDLE = "puskas78/eurlex-dataset"
+
+def validate_environment() -> None:
     """
-    Downloads the LexGLUE (EurLex) dataset, extracts label mappings,
-    and saves the raw training data to JSON.
+    Checks if necessary environment variables are set.
+    Logs a warning if credentials are missing, as kagglehub may prompt interactively.
     """
-    logger.info("Initializing download from Hugging Face Hub (dataset: lex_glue/eurlex)...")
+    if not os.getenv("KAGGLE_USERNAME") or not os.getenv("KAGGLE_API_TOKEN"):
+        logger.warning("No KAGGLE_USERNAME or KAGGLE_KEY found in environment variables.")
+        logger.warning("Authentication may require manual input or fail.")
+
+def load_data() -> None:
+    """
+    Downloads the dataset via kagglehub, extracts the CSV, and saves it as JSON.
+    """
+    validate_environment()
+
+    logger.info(f"Initiating download for dataset: {DATASET_HANDLE}")
     
     try:
-        # Load only the 'train' split to ensure consistent training data
-        dataset = load_dataset("lex_glue", "eurlex", split="train")
-    except Exception as e:
-        logger.critical(f"Failed to download dataset: {e}")
-        raise
-
-    # 1. Extract Label Definitions
-    # The dataset uses IDs (0, 1, 2) for labels. We need the actual names (e.g., 'Tax law').
-    try:
-        label_names: List[str] = dataset.features['labels'].feature.names
-        logger.info(f"Extracted {len(label_names)} unique label categories.")
+        # Download dataset (kagglehub handles caching automatically)
+        path = kagglehub.dataset_download(DATASET_HANDLE)
+        logger.info(f"Dataset downloaded to cache location: {path}")
         
-        with open(LABEL_MAP_FILE, "w", encoding="utf-8") as f:
-            json.dump(label_names, f, indent=2)
-        logger.info(f"Label map saved to {LABEL_MAP_FILE}")
-    except AttributeError as e:
-        logger.error(f"Could not extract label features: {e}")
+        # Locate the CSV file within the downloaded folder
+        dataset_dir = Path(path)
+        csv_files = list(dataset_dir.glob("*.csv"))
+        
+        if not csv_files:
+            logger.error("No CSV files found in the downloaded dataset directory.")
+            sys.exit(1)
 
-    # 2. Convert to DataFrame
-    df = pd.DataFrame(dataset)
-    
-    # 3. Enhance Metadata
-    # Create a 'display title' for the UI (first 100 chars of text)
-    df['display_title'] = df['text'].apply(lambda x: x[:100].strip() + "...")
-    df['doc_id'] = df.index
+        # Select the largest CSV file, assuming it is the main dataset
+        main_csv = max(csv_files, key=os.path.getsize)
+        logger.info(f"Identified main data file: {main_csv.name}")
 
-    logger.info(f"Successfully loaded {len(df)} documents.")
+        # Process the CSV
+        logger.info("Reading CSV file into DataFrame...")
+        df = pd.read_csv(
+            main_csv,
+            dtype={
+                'Date_publication': str,
+                'Temporal_status': str,
+                'Oeil_link': str
+            },
+            low_memory=False)
+        
+        # Validation: Check for minimum required columns
+        if 'act_raw_text' not in df.columns:
+            logger.error("Critical error: 'text' column missing from dataset.")
+            sys.exit(1)
 
-    # 4. Serialize to Disk
-    try:
-        logger.info(f"Saving raw data to {RAW_DATA_FILE}...")
+        # Naming convention
+        df.columns = df.columns.str.lower()
+
+        if MODE_DEBUG:
+            df.info()
+            df.describe()
+            print(df.head(5))
+        
+        # Ensure directory exists
+        if not RAW_DATA_FILE.parent.exists():
+            RAW_DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+        # ID Indexing
+        df['doc_id'] = range(len(df))
+        cols = ['doc_id'] + [c for c in df.columns if c != 'doc_id']
+        df = df[cols]
+
+        logger.info(f"Saving {len(df)} records to {RAW_DATA_FILE}...")
         df.to_json(RAW_DATA_FILE, orient="records", indent=2)
-        logger.info("Data loader completed successfully.")
-    except IOError as e:
-        logger.critical(f"Disk write failed: {e}")
-        raise
+        logger.info("Data pipeline completed successfully.")
+
+    except Exception as e:
+        logger.critical(f"Fatal error during data loading: {e}")
+        sys.exit(1)
 
 if __name__ == "__main__":
-    fetch_and_save_data()
+    load_data()
